@@ -1,6 +1,6 @@
 # Local development only — do not install or invoke mise in Docker/Fly production images.
 [tools]
-ruby = "3.4.9"
+ruby = "3.4.13"
 node = "22.16.0"
 
 [env]

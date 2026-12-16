@@ -70,7 +70,7 @@ flowchart LR
 | [`fly.toml`](../../fly.toml) | `[mounts] source = "data"` → `destination = "/rails/storage"` matches [`config/database.yml`](../../config/database.yml) paths (`storage/*.sqlite3` → `/rails/storage/*.sqlite3`) |
 | [`fly.toml`](../../fly.toml) | `internal_port = 8080` + `[env] PORT` and `HTTP_PORT` = `"8080"` — Thruster listens on `HTTP_PORT`; Puma on `TARGET_PORT` (default 3000) behind Thruster |
 | [`bin/docker-entrypoint`](../../bin/docker-entrypoint) | Runs `db:prepare` before server — args `./bin/thrust ./bin/rails server` still match `${@: -2:1}` / `${@: -1:1}` check |
-| [`Dockerfile`](../../Dockerfile) | Ruby `3.4.9`, `sqlite3`/`libsqlite3-dev`, no mise; production bundle path is image-local (`/usr/local/bundle`) — separate from dev `vendor/bundle` |
+| [`Dockerfile`](../../Dockerfile) | Ruby `3.4.13`, `sqlite3`/`libsqlite3-dev`, no mise; production bundle path is image-local (`/usr/local/bundle`) — separate from dev `vendor/bundle` |
 | [`.dockerignore`](../../.dockerignore) | Excludes `config/master.key`, local `storage/*.sqlite3` (correct — DB created on volume at boot) |
 | [`config/environments/production.rb`](../../config/environments/production.rb) | `safelog-ai.fly.dev` in hosts; SSL; AR encryption from Fly env |
 | [`db/schema.rb`](../../db/schema.rb) | Full MVP schema — `db:prepare` on boot creates/migrates on volume |
