@@ -1,10 +1,36 @@
 # SafeLog AI
 
-Rails 8.1 app for safe multi-source log debugging. Paste logs from several sources into a **debugging case**, redact sensitive values in memory, store **sanitized evidence only**, correlate signals across sources, and generate a **hypothesis-framed** AI report.
+SafeLog AI is a Rails application for investigating multi-source incident logs without sending raw sensitive data to an AI provider. Paste application, infrastructure and browser logs into one debugging case, redact sensitive values deterministically, correlate the sanitized evidence and generate a hypothesis-framed report.
 
-**MVP database:** SQLite (simpler local and Fly.io deploy). Diagnostic text fields are encrypted at rest with Rails Active Record Encryption.
+**Stack:** Ruby on Rails 8.1 · SQLite · Devise · Active Record Encryption · optional OpenAI adapter.
 
-Further product and agent context: `AGENTS.md`, `context/foundation/`. Certification progress (Builder / Architect / Champion): `context/certification/certification-readiness.md`. Architect two-pager: `context/certification/architecture-report.md`.
+- Investigate multiple sources in one authenticated case; inspect redaction findings and shared correlation signals.
+- Persist sanitized evidence only; keep raw-to-placeholder mappings in memory for the request.
+- Produce structured hypotheses with uncertainty, and copy or export the Markdown report.
+
+**Try it:** [Local setup](#getting-started) · [Demo walkthrough](#demo-flow) · [Hosted demo](https://safelog-ai.fly.dev/) (use synthetic inputs only; no live AI output is required).
+
+![SafeLog AI dashboard with case intake actions](context/certification/screenshots/builder/03-dashboard.png)
+
+*Historical Playwright capture, June 26, 2026, using a synthetic certification account. The screenshot shows the optional reviewer demo loader; it is disabled by default in production.*
+
+[Sanitized case and redaction findings](context/certification/screenshots/builder/05-case-redaction-summary.png) · [Correlation and hypothesis report](context/certification/screenshots/builder/06-hypothesis-report.png) · [All capture evidence](context/certification/screenshots/builder/README.md)
+
+## Data flow
+
+```mermaid
+flowchart TD
+    A["Multi-source log intake"] --> B["Deterministic redaction in memory"]
+    B --> C["Persist sanitized evidence (encrypted text)"]
+    C --> D["Extract correlation signals on Analyze"]
+    D --> E["AI adapter: fake or configured OpenAI"]
+    E --> F["Validate hypothesis-framed report"]
+    F --> G["Display and Markdown export"]
+```
+
+The AI step receives sanitized input and correlation signals, never raw logs or the raw-to-placeholder mapping. The application cannot guarantee detection of every possible sensitive value; test redaction rules with representative synthetic inputs before changing them.
+
+See the [product requirements](context/foundation/prd.md), [architecture](#architecture-brief), and [limitations](#mvp-limitations).
 
 ## Security principles
 
@@ -16,35 +42,40 @@ Further product and agent context: `AGENTS.md`, `context/foundation/`. Certifica
 
 ## Getting started
 
-Use [mise](https://mise.jdx.dev/) for Ruby and Node (see `.mise.toml`). Gems install **only** into `vendor/bundle` via Bundler — do not use system-wide `gem install`.
+Use [mise](https://mise.jdx.dev/) for Ruby and Node (see [`.mise.toml`](.mise.toml)). Install gems into `vendor/bundle` via Bundler:
 
 ```bash
+git clone https://github.com/szymoniwacz/safelog-ai.git
+cd safelog-ai
 mise install
 mise exec -- bundle config set --local path vendor/bundle
 mise exec -- bundle install
-mise exec -- bin/setup --skip-server   # db:prepare + deps check
-mise exec -- bin/dev                   # http://localhost:3000
 ```
+
+Before running setup or creating cases, configure your own local credentials as described below. No private workflow or production credentials are required.
 
 ### First-time credentials / encryption setup
 
-`config/master.key` is gitignored and required locally to decrypt `config/credentials.yml.enc`.
+The checked-in encrypted credentials cannot be read without their matching master key. For an independent local clone, use your own development credentials; never ask for or reuse a production master key.
 
-**Course / project clone:** obtain `config/master.key` from the project owner, or — if you are starting a fresh independent clone — generate your own credentials and encryption keys (do not reuse production keys).
-
-**Active Record Encryption** keys must be present in Rails credentials (`active_record_encryption` block) or in `RAILS_ACTIVE_RECORD_ENCRYPTION_*` environment variables. Generate a credentials snippet with:
+In a clean development shell without a production `RAILS_MASTER_KEY` or `OPENAI_API_KEY`, generate development-specific credentials and encryption keys:
 
 ```bash
+mise exec -- bin/rails credentials:edit --environment development
 mise exec -- bin/rails db:encryption:init
+mise exec -- bin/rails credentials:edit --environment development
 ```
 
-Then merge into credentials via `mise exec -- bin/rails credentials:edit`.
+Merge the generated `active_record_encryption` block into the development credentials in the editor. Rails creates the environment-specific key if needed. The new environment-specific key is ignored by Git; keep it private, and do not commit local encrypted credentials changes for this demo. For a test run, configure test credentials separately or supply the three CI-style encryption variables below with independent test values.
 
-CI supplies `RAILS_MASTER_KEY` (GitHub secret) and CI-only `RAILS_ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY`, `RAILS_ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY`, and `RAILS_ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT` — see `.github/workflows/ci.yml`.
+In `test` and `production`, the code also supports `RAILS_ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY`, `RAILS_ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY`, and `RAILS_ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT`. Development reads encryption keys from Rails credentials. CI supplies its own test-only values and `RAILS_MASTER_KEY` when configured; see [CI](.github/workflows/ci.yml), [encryption initializer](config/initializers/active_record_encryption.rb) and [deployment plan](context/deployment/deploy-plan.md).
 
-For local vs production behavior, see `config/initializers/active_record_encryption.rb` and `context/deployment/deploy-plan.md`.
+```bash
+mise exec -- bin/setup --skip-server
+mise exec -- bin/dev
+```
 
-Register or sign in (Devise). All case flows require authentication.
+Open http://localhost:3000, then register or sign in (Devise). All case flows require authentication. Leave `OPENAI_API_KEY` empty to use the deterministic demo client.
 
 ## Demo flow
 
@@ -57,13 +88,13 @@ Register or sign in (Devise). All case flows require authentication.
 7. **Edit** case metadata (title, description, customer reference, environment) from the case page or the cases index. Log sources cannot be changed after create.
 8. **Delete** cases permanently from the index or case page (browser confirmation required). **Archive** is a separate soft-hide action; archived cases remain in the database and appear under the **Archived** filter.
 
-The demo loader is off in production by default (`POST /debugging_cases/load_demo` returns 404). Certification reviewers can enable it on Fly with `fly secrets set SAFELOG_ENABLE_DEMO_LOADER=true --app safelog-ai`. See `context/certification/certification-readiness.md` § **Public demo vs local load_demo** for reviewer guidance on https://safelog-ai.fly.dev/.
+The demo loader is off in production by default (`POST /debugging_cases/load_demo` returns 404). The deployment operator can enable it on Fly with `fly secrets set SAFELOG_ENABLE_DEMO_LOADER=true --app safelog-ai`. See [certification readiness](context/certification/certification-readiness.md) § **Public demo vs local load_demo** for reviewer guidance on https://safelog-ai.fly.dev/.
 
 ## AI client
 
 | Environment | `OPENAI_API_KEY` | Client |
 |-------------|------------------|--------|
-| `test` | any | `Ai::FakeClient` (always; CI never calls real providers) |
+| `test` | any | `Ai::FakeClient` (or deliberate invalid-response test double; no real providers) |
 | `development` / `production` | unset | `Ai::FakeClient` (deterministic canned report) |
 | `development` / `production` | set | `Ai::OpenAiClient` (OpenAI Chat Completions) |
 
@@ -71,7 +102,7 @@ When the fake client is active outside test, the dashboard and case page show a 
 
 **Fly reviewers:** https://safelog-ai.fly.dev/ ships without `OPENAI_API_KEY` by design. Sign in, create a case, click **Analyze case**, and expect the notice plus canned report text. That is the intended certification demo; set `OPENAI_API_KEY` in Fly secrets only when you want real provider output (`fly secrets set OPENAI_API_KEY="..." --app safelog-ai`).
 
-Copy `.env.example` to `.env` at the repo root. In **development** and **test**, `dotenv-rails` loads `.env` on boot. Restart the server after changing keys.
+Copy [`.env.example`](.env.example) to `.env` at the repo root; keep the API key blank for the fake client. In **development** and **test**, `dotenv-rails` loads `.env` on boot. Restart the server after changing keys.
 
 ```bash
 mise exec -- bin/dev                   # http://localhost:3000
@@ -86,36 +117,15 @@ mise exec -- bin/dev
 
 ## Code review agent (M5L2 + M5L3)
 
-TypeScript agent in `packages/code-reviewer/` — local CLI (M5L2) and GitHub Actions on pull requests (M5L3).
+A separate TypeScript review tool lives in [`packages/code-reviewer/`](packages/code-reviewer/). It is not the SafeLog incident-analysis client.
 
 ### Local review
 
-Environment load order:
-
-1. repo root `.env` (fallback — same `OPENAI_API_KEY` as SafeLog analyze)
-2. `packages/code-reviewer/.env` (optional; overrides only keys defined there)
-
-See `packages/code-reviewer/.env.example`. No package-local `.env` is required when root `.env` is set.
-
-```bash
-cd packages/code-reviewer && npm install
-git diff | npm run review
-```
+See the [local review setup](docs/engineering-reference.md#local-review).
 
 ### CI review (M5L3)
 
-Workflow: `.github/workflows/ai-code-review.yml` — runs on every PR to `main` and when label `ai-cr:review` is added.
-
-| Secret | Required |
-|--------|----------|
-| `OPENAI_API_KEY` | yes |
-| `CODE_REVIEWER_MODEL` | no (defaults to `OPENAI_MODEL` / `gpt-4o-mini`) |
-
-Create labels once in the repo: `ai-cr:passed` (green), `ai-cr:failed` (red), `ai-cr:review` (manual re-run trigger).
-
-Fork PRs are skipped (no secrets on untrusted code). Reviews are **advisory** — labels only, no merge gate in v1.
-
-Requirements: `context/changes/ci-cd-code-review/requirements.md`.
+PR reviews are advisory, not a merge gate. See the [CI review setup and archived requirements](docs/engineering-reference.md#ci-review-m5l3).
 
 ## Production (Fly.io)
 
@@ -128,6 +138,8 @@ GitHub Actions auto deploys on push to `main` (see `.github/workflows/fly-deploy
 ## Quality gates
 
 ### Test layers
+
+The counts below reflect the recorded certification evidence (June 26, 2026), not a newly executed test run. The current [CI workflow](.github/workflows/ci.yml) and [test plan](context/foundation/test-plan.md) define the gates.
 
 | Layer | Command | Covers |
 |-------|---------|--------|
@@ -165,11 +177,11 @@ Tests use a fake AI client and assert that raw log values never persist or reach
 ## MVP limitations
 
 - **Paste only** — no file uploads or external log integrations (CloudWatch, New Relic, etc.); source-type dropdown values are labels for pasted text only.
-- **No production observability stack** — Rails default logging and `/up` health check only; Sentry/metrics/OTel parked in `roadmap.md`.
+- **No production observability stack** — Rails default logging and `/up` health check only; Sentry/metrics/OTel parked in the [roadmap](context/foundation/roadmap.md).
 - **Create-time intake** — log sources are submitted with the case; no adding sources after create (metadata can still be edited).
 - **Synchronous analyze** — no background jobs; analysis runs in the request.
 - **SQLite** — single-node MVP store; PostgreSQL is a future scale option.
-- **Archive only** — cases can be archived but not unarchived (conscious post-MVP scope; see `context/foundation/roadmap.md` Parked and `test-plan.md` §7).
+- **Archive only** — cases can be archived but not unarchived (conscious post-MVP scope; see [roadmap](context/foundation/roadmap.md), Parked, and [test plan](context/foundation/test-plan.md) §7).
 - **Server-rendered UI** — no React/Vite front end.
 
 ## Architecture (brief)
@@ -186,3 +198,7 @@ HTTP stays thin in `app/controllers/`. Domain logic lives in `app/services/`:
 | `Demo::` | Environment-gated demo fixture loader |
 
 Models: `DebuggingCase`, `LogSource`, `RedactionFinding`, `CorrelationSignal`, `AiReport`, `User`.
+
+## Engineering evidence
+
+[Architecture report](context/certification/architecture-report.md) · [Certification and test evidence](context/certification/certification-readiness.md) · [Engineering reference](docs/engineering-reference.md) · [Agent guidelines](AGENTS.md).
